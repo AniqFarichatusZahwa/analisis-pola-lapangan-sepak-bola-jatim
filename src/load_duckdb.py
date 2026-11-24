@@ -1,4 +1,3 @@
-
 from pathlib import Path
 import re
 
@@ -37,7 +36,6 @@ def parse_indonesian_number(value):
     if "," in text:
         text = text.replace(".", "").replace(",", ".")
     else:
-        # Angka tanpa koma, misalnya 64215, tetap dipertahankan.
         text = text.replace(",", "")
 
     try:
@@ -52,8 +50,6 @@ def fix_coordinate(value, coordinate_type):
     Contoh:
     latitude  -77626776   -> -7.7626776
     longitude 1121848437  -> 112.1848437
-
-    Koordinat yang sudah benar tidak diubah.
     """
     if pd.isna(value):
         return None
@@ -63,7 +59,6 @@ def fix_coordinate(value, coordinate_type):
     if not text or text.lower() in {"nan", "none", "null", "-"}:
         return None
 
-    # Normalisasi angka yang memakai koma desimal.
     text = text.replace(",", ".")
 
     try:
@@ -71,31 +66,23 @@ def fix_coordinate(value, coordinate_type):
     except ValueError:
         return None
 
-    # Jika sudah berada dalam rentang koordinat yang valid,
-    # pertahankan nilainya.
     limit = 90 if coordinate_type == "latitude" else 180
 
     if -limit <= number <= limit:
         return number
 
-    # Koordinat rusak biasanya berupa angka bulat tanpa desimal.
-    # Sisipkan desimal setelah 1 digit latitude atau 3 digit longitude.
     if not re.fullmatch(r"[+-]?\d+", text):
         return None
 
     sign = "-" if text.startswith("-") else ""
     digits = text.lstrip("+-")
-
     decimal_position = 1 if coordinate_type == "latitude" else 3
 
     if len(digits) <= decimal_position:
         return None
 
     corrected = (
-        sign
-        + digits[:decimal_position]
-        + "."
-        + digits[decimal_position:]
+        sign + digits[:decimal_position] + "." + digits[decimal_position:]
     )
 
     try:
@@ -103,7 +90,6 @@ def fix_coordinate(value, coordinate_type):
     except ValueError:
         return None
 
-    # Validasi rentang koordinat.
     if not -limit <= number <= limit:
         return None
 
@@ -111,29 +97,47 @@ def fix_coordinate(value, coordinate_type):
 
 
 def clean_facility_data(df):
-    """Membersihkan kolom luas dan koordinat fasilitas."""
-    # Hilangkan spasi pada nama kolom.
+    """Membersihkan data fasilitas dan mempertahankan kolom foto_venue."""
     df.columns = df.columns.str.strip()
 
-    # Pastikan kolom yang diperlukan tersedia.
     required_columns = [
+        "nama_venue",
         "luas_m2",
+        "kapasitas_penonton",
         "latitude",
         "longitude",
+        "foto_venue",
     ]
 
     missing = [col for col in required_columns if col not in df.columns]
-
     if missing:
         raise ValueError(
             f"Kolom fasilitas tidak ditemukan: {missing}. "
             f"Kolom tersedia: {list(df.columns)}"
         )
 
-    # Luas lapangan menjadi tipe numerik.
-    df["luas_m2"] = df["luas_m2"].apply(parse_indonesian_number)
+    # Rapikan kolom teks dan URL foto, tanpa mengubah URL aslinya.
+    text_columns = [
+        "nama_venue",
+        "kecamatan",
+        "kelurahan",
+        "nama_fasilitas_olahraga",
+        "alamatlokasi",
+        "foto_venue",
+    ]
 
-    # Latitude dan longitude menjadi tipe numerik.
+    for column in text_columns:
+        if column in df.columns:
+            df[column] = df[column].astype("string").str.strip()
+            df[column] = df[column].replace(
+                {"": pd.NA, "nan": pd.NA, "None": pd.NA, "null": pd.NA}
+            )
+
+    df["luas_m2"] = df["luas_m2"].apply(parse_indonesian_number)
+    df["kapasitas_penonton"] = df["kapasitas_penonton"].apply(
+        parse_indonesian_number
+    )
+
     df["latitude"] = df["latitude"].apply(
         lambda value: fix_coordinate(value, "latitude")
     )
@@ -141,23 +145,38 @@ def clean_facility_data(df):
         lambda value: fix_coordinate(value, "longitude")
     )
 
-    # Validasi pasangan koordinat.
     invalid_pair = df["latitude"].isna() | df["longitude"].isna()
+    missing_photo = df["foto_venue"].isna()
+    duplicate_venue = df["nama_venue"].duplicated(keep=False)
 
     print("\nPemeriksaan data fasilitas:")
     print(f"Jumlah fasilitas: {len(df):,}")
     print(f"Luas kosong/tidak valid: {df['luas_m2'].isna().sum():,}")
+    print(
+        "Kapasitas kosong/tidak valid: "
+        f"{df['kapasitas_penonton'].isna().sum():,}"
+    )
     print(f"Latitude kosong/tidak valid: {df['latitude'].isna().sum():,}")
     print(f"Longitude kosong/tidak valid: {df['longitude'].isna().sum():,}")
     print(f"Pasangan koordinat belum lengkap: {invalid_pair.sum():,}")
+    print(f"Foto venue kosong: {missing_photo.sum():,}")
+    print(f"Baris dengan nama venue duplikat: {duplicate_venue.sum():,}")
 
-    # Tampilkan sampel untuk pemeriksaan manual.
+    if duplicate_venue.any():
+        print("\nPeringatan: nama venue duplikat (tidak dihapus otomatis):")
+        preview = [
+            col for col in ["nama_venue", "alamatlokasi"] if col in df.columns
+        ]
+        print(df.loc[duplicate_venue, preview].to_string(index=False))
+
     preview_columns = [
         col for col in [
             "nama_venue",
             "luas_m2",
+            "kapasitas_penonton",
             "latitude",
             "longitude",
+            "foto_venue",
         ]
         if col in df.columns
     ]
@@ -168,6 +187,24 @@ def clean_facility_data(df):
     return df
 
 
+def read_csv_flexible(csv_path):
+    """
+    Membaca CSV dengan deteksi delimiter otomatis.
+    Mendukung file ber-delimiter koma maupun titik koma.
+    """
+    return pd.read_csv(
+        csv_path,
+        sep=None,
+        engine="python",
+        encoding="utf-8-sig",
+        dtype={
+            "latitude": "string",
+            "longitude": "string",
+            "foto_venue": "string",
+        },
+    )
+
+
 def load_csv_to_duckdb(database_name: str, csv_name: str) -> None:
     csv_path = RAW_DIR / csv_name
     db_path = DB_DIR / f"{database_name}.duckdb"
@@ -175,14 +212,7 @@ def load_csv_to_duckdb(database_name: str, csv_name: str) -> None:
     if not csv_path.exists():
         raise FileNotFoundError(f"File CSV tidak ditemukan: {csv_path}")
 
-    # Baca CSV dengan delimiter titik koma.
-    df = pd.read_csv(
-        csv_path,
-        sep=";",
-        encoding="utf-8-sig",
-        dtype={"latitude": "string", "longitude": "string"},
-    )
-
+    df = read_csv_flexible(csv_path)
     df.columns = df.columns.str.strip()
 
     print(f"\n{'=' * 55}")
@@ -190,11 +220,10 @@ def load_csv_to_duckdb(database_name: str, csv_name: str) -> None:
     print(f"Jumlah baris: {len(df):,}")
     print(f"Kolom: {list(df.columns)}")
 
-    # Pembersihan khusus fasilitas.
     if database_name == "bebek_fasilitas":
         df = clean_facility_data(df)
 
-    # Ganti tabel lama dengan data terbaru dari CSV.
+    # CREATE OR REPLACE mempertahankan pola loader sebelumnya.
     with duckdb.connect(str(db_path)) as con:
         con.register("source_df", df)
 
@@ -223,8 +252,10 @@ def load_csv_to_duckdb(database_name: str, csv_name: str) -> None:
                     SELECT
                         nama_venue,
                         luas_m2,
+                        kapasitas_penonton,
                         latitude,
-                        longitude
+                        longitude,
+                        foto_venue
                     FROM bebek_fasilitas
                     LIMIT 10
                     """

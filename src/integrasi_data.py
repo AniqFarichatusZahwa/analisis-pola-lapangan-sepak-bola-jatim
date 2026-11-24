@@ -107,7 +107,18 @@ def build_dim_venue(raw_df):
             f"Kolom fasilitas tidak tersedia: {missing}"
         )
 
-    # Bersihkan nama dan hilangkan duplikasi venue berdasarkan nama.
+    # Kolom foto_venue bersifat opsional agar CSV lama tetap kompatibel.
+    if "foto_venue" not in df.columns:
+        df["foto_venue"] = pd.NA
+
+    # Rapikan URL foto; nilai kosong disimpan sebagai NULL.
+    df["foto_venue"] = df["foto_venue"].astype("string").str.strip()
+    df.loc[
+        df["foto_venue"].str.lower().isin(["", "nan", "none", "null", "-"]),
+        "foto_venue",
+    ] = pd.NA
+
+    # Bersihkan nama venue.
     df["nama_venue"] = df["nama_venue"].astype("string").str.strip()
     df = df[
         df["nama_venue"].notna()
@@ -115,7 +126,33 @@ def build_dim_venue(raw_df):
     ].copy()
 
     df["_nama_key"] = df["nama_venue"].apply(normalize_name)
-    df = df.drop_duplicates(subset="_nama_key", keep="first")
+
+    # Nama sama belum tentu venue sama: bedakan berdasarkan informasi lokasi.
+    location_cols = ["kecamatan", "kelurahan", "alamatlokasi"]
+    for col in location_cols:
+        if col not in df.columns:
+            df[col] = pd.NA
+
+    def normalize_location(row):
+        return "|".join(
+            normalize_name(row.get(col))
+            for col in location_cols
+        )
+
+    df["_lokasi_key"] = df.apply(normalize_location, axis=1)
+
+    # Deduplikasi hanya jika nama dan lokasi sama; prioritaskan foto yang tersedia.
+    df["_has_foto"] = df["foto_venue"].notna()
+    df = df.sort_values(
+        by=["_nama_key", "_lokasi_key", "_has_foto"],
+        ascending=[True, True, False],
+        kind="stable",
+    )
+    df = df.drop_duplicates(
+        subset=["_nama_key", "_lokasi_key"],
+        keep="first",
+    )
+    df = df.drop(columns=["_has_foto", "_lokasi_key"])
     df = df.sort_values("_nama_key").reset_index(drop=True)
 
     # ID stabil berdasarkan nama venue yang sudah dinormalisasi.
@@ -136,6 +173,7 @@ def build_dim_venue(raw_df):
         "kapasitas_penonton",
         "latitude",
         "longitude",
+        "foto_venue",
     ]
 
     return df[columns].copy()
@@ -149,9 +187,10 @@ def build_fact_event(event_sources, dim_venue):
         """Normalisasi tambahan untuk nama venue."""
         return re.sub(r"[^a-z0-9]", "", normalize_name(value))
 
-    # Lookup berdasarkan nama normalisasi standar dan nama tanpa pemisah.
-    venue_lookup = {}
-    compact_lookup = {}
+    # Lookup hanya untuk nama yang menunjuk ke satu venue secara unik.
+    # Jika satu nama dipakai beberapa lokasi, hindari pencocokan secara acak.
+    venue_ids_by_name = {}
+    venue_ids_by_compact_name = {}
 
     for _, row in dim_venue.iterrows():
         name = row["nama_venue"]
@@ -161,10 +200,22 @@ def build_fact_event(event_sources, dim_venue):
         compact_key = compact_name(name)
 
         if key:
-            venue_lookup.setdefault(key, venue_id)
-
+            venue_ids_by_name.setdefault(key, set()).add(venue_id)
         if compact_key:
-            compact_lookup.setdefault(compact_key, venue_id)
+            venue_ids_by_compact_name.setdefault(
+                compact_key, set()
+            ).add(venue_id)
+
+    venue_lookup = {
+        key: next(iter(ids))
+        for key, ids in venue_ids_by_name.items()
+        if len(ids) == 1
+    }
+    compact_lookup = {
+        key: next(iter(ids))
+        for key, ids in venue_ids_by_compact_name.items()
+        if len(ids) == 1
+    }
 
     frames = []
 

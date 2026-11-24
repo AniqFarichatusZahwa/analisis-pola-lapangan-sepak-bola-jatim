@@ -1,15 +1,24 @@
-@"
+
+# Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Virtual environment
 .venv/
 venv/
 env/
+
+# Environment variables and secrets
 .env
 .streamlit/secrets.toml
-.pytest_cache/
-.ipynb_checkpoints/
+
+# Local DuckDB source databases
+data/duckdb/*.duckdb
+
+# Temporary files
 *.log
 *.tmp
 .DS_Store
 Thumbs.db
-"@ | Set-Content .gitignore

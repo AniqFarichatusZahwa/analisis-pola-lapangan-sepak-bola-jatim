@@ -44,9 +44,9 @@ st.markdown(
     html, body, [class*="css"] { font-family: 'DM Sans', 'Segoe UI', sans-serif; }
     [data-testid="stAppViewContainer"] { background: #F4F7F3; color: var(--ink); }
     [data-testid="stHeader"] { background: rgba(244,247,243,.92); }
-    [data-testid="stMainBlockContainer"] { padding-top: 3.6rem; padding-bottom: 3rem; max-width: 1550px; }
+    [data-testid="stMainBlockContainer"] { padding-top: 2.4rem; padding-bottom: 2rem; max-width: 1550px; }
     h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif !important; color: #1D352A; letter-spacing: -0.035em; }
-    h2 { font-size: 1.3rem !important; margin-top: 1.1rem !important; }
+    h2 { font-size: 1.3rem !important; margin-top: .8rem !important; margin-bottom: .55rem !important; }
     h3 { font-size: 1.05rem !important; }
     p, label, [data-testid='stCaptionContainer'] { font-size: 1rem; }
     p, label, .stCaption { color: #617068; }
@@ -54,6 +54,7 @@ st.markdown(
     /* Sidebar: dark green navigation panel */
     [data-testid="stSidebar"] { background: linear-gradient(165deg, #102F26 0%, #174B39 60%, #1B5841 100%); }
     [data-testid="stSidebar"] > div:first-child { background: transparent; }
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .45rem !important; }
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] strong,
     [data-testid="stSidebar"] label,
@@ -61,8 +62,72 @@ st.markdown(
     [data-testid="stSidebar"] h2,
     [data-testid="stSidebar"] h3,
     [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #F3F8F3 !important; }
-    [data-testid="stSidebar"] [data-testid="stRadio"] label { padding: .22rem .1rem; }
-    [data-testid="stSidebar"] input[type="radio"] { accent-color: #B7E36A; }
+    /* Navigasi sidebar berbentuk card; tanpa radio button atau titik */
+    [data-testid="stSidebar"] [data-testid="stButton"] {
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button::before,
+    [data-testid="stSidebar"] [data-testid="stButton"] button::after {
+        content: none !important;
+        display: none !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button {
+        width: 100%;
+        min-height: 58px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start !important;
+        text-align: left !important;
+        padding: .62rem .9rem;
+        border-radius: 15px;
+        font-size: .98rem;
+        font-weight: 650;
+        transition: background .18s ease, border-color .18s ease, transform .18s ease;
+        box-shadow: none;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button > div {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start !important;
+        gap: .85rem;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button p {
+        margin: 0 !important;
+        text-align: left !important;
+        color: inherit !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button [data-testid="stIconMaterial"] {
+        color: #D6E5DA !important;
+        font-size: 1.35rem !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"] [data-testid="stIconMaterial"] {
+        color: #B7E36A !important;
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button[kind="secondary"] {
+        color: #F3F8F3;
+        background: rgba(255,255,255,.055);
+        border: 1px solid rgba(220,240,226,.18);
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button[kind="secondary"]:hover {
+        color: #FFFFFF;
+        background: rgba(255,255,255,.12);
+        border-color: rgba(183,227,106,.55);
+        transform: translateX(2px);
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"] {
+        color: #FFFFFF;
+        background: rgba(183,227,106,.16);
+        border: 1px solid rgba(183,227,106,.65);
+        border-left: 5px solid #B7E36A;
+        padding-left: calc(1rem - 4px);
+    }
+    [data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"]:hover {
+        color: #FFFFFF;
+        background: rgba(183,227,106,.22);
+        border-color: #B7E36A;
+    }
     [data-testid="stSidebar"] [data-baseweb="select"] > div { border-radius: 12px; }
     [data-testid="stSidebar"] [data-baseweb="tag"] { background: #B7E36A !important; border: 0 !important; }
     [data-testid="stSidebar"] [data-baseweb="tag"] span { color: #16382A !important; font-weight: 600; }
@@ -295,10 +360,33 @@ st.sidebar.markdown(
     """,
     unsafe_allow_html=True,
 )
-page = st.sidebar.radio(
-    "Pilih halaman",
-    ["Ringkasan Aktivitas", "Peta Persebaran Venue", "Analisis Kompetisi", "Analisis Fasilitas"],
-)
+st.sidebar.markdown("**Pilih halaman**")
+
+# Navigasi berbentuk card interaktif. Tidak menggunakan radio button/titik.
+PAGES = [
+    ("Ringkasan Aktivitas", ":material/home:"),
+    ("Peta Persebaran Venue", ":material/pin_drop:"),
+    ("Analisis Kompetisi", ":material/trophy:"),
+    ("Analisis Fasilitas", ":material/stadium:"),
+]
+
+if "active_page" not in st.session_state:
+    st.session_state["active_page"] = "Ringkasan Aktivitas"
+
+for page_name, page_icon in PAGES:
+    is_active = st.session_state["active_page"] == page_name
+    if st.sidebar.button(
+        page_name,
+        key=f"nav_{page_name}",
+        icon=page_icon,
+        type="primary" if is_active else "secondary",
+        use_container_width=True,
+    ):
+        st.session_state["active_page"] = page_name
+        st.rerun()
+
+page = st.session_state["active_page"]
+
 st.sidebar.divider()
 st.sidebar.caption("Gunakan menu di atas untuk menjelajahi analitik venue sepak bola.")
 
@@ -342,11 +430,34 @@ def get_activity_by_venue(
     return result
 
 
+def show_venue_photo(venue_row, caption: str = "Foto venue"):
+    """Tampilkan foto venue jika URL tersedia dan valid."""
+    photo_url = venue_row.get("foto_venue") if venue_row is not None else None
+
+    if photo_url is None or pd.isna(photo_url):
+        st.info("Foto venue belum tersedia.")
+        return
+
+    photo_url = str(photo_url).strip()
+    if not photo_url or photo_url.lower() in {"nan", "none", "null", "-"}:
+        st.info("Foto venue belum tersedia.")
+        return
+
+    if not photo_url.lower().startswith(("https://", "http://")):
+        st.warning("URL foto venue tidak valid.")
+        return
+
+    try:
+        st.image(photo_url, caption=caption, width="stretch")
+    except Exception:
+        st.warning("Foto venue tidak dapat dimuat dari tautan yang tersedia.")
+
+
 # ============================================================
 # HEADER
 # ============================================================
 st.markdown(
-    """
+    f"""
     <div class="hero-header">
       <div class="hero-brand-row">
         <div>
@@ -360,7 +471,7 @@ st.markdown(
         <span class="hero-tag">⚽ Soeratin</span>
         <span class="hero-tag">🏆 Liga 1</span>
         <span class="hero-tag">🌏 AFF U-19 2024</span>
-        <span class="hero-tag">📍 67 venue terdata</span>
+        <span class="hero-tag">📍 {len(venues):,} venue terdata</span>
       </div>
     </div>
     """,
@@ -688,6 +799,26 @@ elif page == "Peta Persebaran Venue":
                 if not selected_match.empty:
                     selected_venue = selected_match.iloc[0]
                     st.markdown("### Detail venue terpilih")
+                    photo_col, info_col = st.columns([1, 1.6], gap="large")
+                    with photo_col:
+                        show_venue_photo(selected_venue, caption=str(selected_venue.get("nama_venue", "Foto venue")))
+                    with info_col:
+                        st.markdown("#### Informasi fasilitas")
+                        info_lines = []
+                        for label, col in [
+                            ("Kecamatan", "kecamatan"),
+                            ("Kelurahan", "kelurahan"),
+                            ("Alamat", "alamatlokasi"),
+                            ("Luas (m²)", "luas_m2"),
+                        ]:
+                            value = selected_venue.get(col)
+                            if value is not None and not pd.isna(value) and str(value).strip():
+                                if col == "luas_m2":
+                                    display_value = f"{value:,.0f}" if isinstance(value, (int, float)) else str(value)
+                                else:
+                                    display_value = str(value)
+                                info_lines.append(f"**{label}:** {display_value}")
+                        st.markdown("  \n".join(info_lines) if info_lines else "Informasi fasilitas belum tersedia.")
                     detail1, detail2, detail3 = st.columns([1.15, 1, 1], gap="medium")
                     venue_name = str(selected_venue.get("nama_venue", "-"))
                     match_count = f"{int(selected_venue.get('jumlah_pertandingan', 0)):,}"
@@ -711,21 +842,18 @@ elif page == "Peta Persebaran Venue":
                                 """,
                                 unsafe_allow_html=True,
                             )
-                    st.markdown("#### Informasi fasilitas")
-                    info_lines = []
-                    for label, col in [("Kecamatan", "kecamatan"), ("Kelurahan", "kelurahan"), ("Alamat", "alamatlokasi"), ("Luas (m²)", "luas_m2")]:
-                        value = selected_venue.get(col)
-                        if value is not None and not pd.isna(value) and str(value).strip():
-                            info_lines.append(f"**{label}:** {value:,.0f}" if col == "luas_m2" and isinstance(value, (int, float)) else f"**{label}:** {value}")
-                    st.markdown("  \n".join(info_lines) if info_lines else "Informasi fasilitas belum tersedia.")
                     selected_events = filtered_events[filtered_events["venue_id"].astype(str) == str(selected_id)].copy()
                     st.markdown("#### Pertandingan yang tercatat di venue ini")
                     if selected_events.empty:
                         st.info("Tidak ada pertandingan pada venue ini untuk filter yang dipilih.")
                     else:
-                        cols = [c for c in ["tanggal_event", "kompetisi_sumber", "nama_event", "peserta_tim", "hasil_skor_normalisasi", "nama_venue"] if c in selected_events.columns]
+                        cols = [c for c in ["tanggal_event", "kompetisi_sumber", "nama_event", "peserta_tim", "hasil_skor_normalisasi"] if c in selected_events.columns]
                         selected_events = selected_events[cols].sort_values("tanggal_event", na_position="last")
-                        selected_events = selected_events.rename(columns={"tanggal_event":"Tanggal", "kompetisi_sumber":"Kompetisi", "nama_event":"Nama event", "peserta_tim":"Tim peserta", "hasil_skor_normalisasi":"Skor", "nama_venue":"Venue"})
+                        if "tanggal_event" in selected_events.columns:
+                            selected_events["tanggal_event"] = pd.to_datetime(
+                                selected_events["tanggal_event"], errors="coerce"
+                            ).dt.strftime("%d-%m-%Y")
+                        selected_events = selected_events.rename(columns={"tanggal_event":"Tanggal", "kompetisi_sumber":"Kompetisi", "nama_event":"Nama event", "peserta_tim":"Tim peserta", "hasil_skor_normalisasi":"Skor"})
                         st.dataframe(selected_events, hide_index=True, width="stretch")
 
 
@@ -754,7 +882,20 @@ elif page == "Analisis Kompetisi":
             },
             color_discrete_sequence=[PALETTE["forest"]],
         )
-        fig.update_layout(xaxis_title=None, yaxis_title="Jumlah pertandingan")
+        fig.update_traces(
+            textposition="outside",
+            cliponaxis=False,
+            textfont={"size": 14, "color": PALETTE["ink"]},
+        )
+        max_value = max(float(comp_summary["jumlah_pertandingan"].max()), 1)
+        fig.update_layout(
+            xaxis_title=None,
+            yaxis_title="Jumlah pertandingan",
+            showlegend=False,
+            uniformtext_minsize=12,
+            uniformtext_mode="hide",
+            yaxis_range=[0, max_value * 1.16],
+        )
         st.plotly_chart(style_plotly(fig, 390), width="stretch")
 
         if use_full_marts:
@@ -887,6 +1028,16 @@ if page == "Analisis Fasilitas":
     if not selected_rows_df.empty:
         selected_row = selected_rows_df.iloc[0]
         st.markdown("### Detail venue")
+        photo_col, detail_col = st.columns([1, 1.7], gap="large")
+        with photo_col:
+            show_venue_photo(selected_row, caption=str(selected_row.get("nama_venue", "Foto venue")))
+        with detail_col:
+            detail_lines = []
+            for label, col in [("Kecamatan", "kecamatan"), ("Kelurahan", "kelurahan"), ("Alamat", "alamatlokasi")]:
+                value = selected_row.get(col)
+                if value is not None and not pd.isna(value) and str(value).strip():
+                    detail_lines.append(f"**{label}:** {value}")
+            st.markdown("  \\n".join(detail_lines) if detail_lines else "Informasi lokasi belum tersedia.")
         d1, d2, d3 = st.columns(3)
         d1.metric("Pertandingan tercatat", f"{int(selected_row['jumlah_pertandingan']):,}")
         cap = selected_row.get("kapasitas_penonton")
@@ -906,6 +1057,10 @@ if page == "Analisis Fasilitas":
         else:
             detail_cols = [c for c in ["tanggal_event", "kompetisi_sumber", "nama_event", "peserta_tim", "hasil_skor_normalisasi"] if c in selected_events.columns]
             selected_events = selected_events[detail_cols].sort_values("tanggal_event", na_position="last")
+            if "tanggal_event" in selected_events.columns:
+                selected_events["tanggal_event"] = pd.to_datetime(
+                    selected_events["tanggal_event"], errors="coerce"
+                ).dt.strftime("%d-%m-%Y")
             selected_events = selected_events.rename(columns={"tanggal_event":"Tanggal", "kompetisi_sumber":"Kompetisi", "nama_event":"Nama event", "peserta_tim":"Tim peserta", "hasil_skor_normalisasi":"Skor"})
             st.dataframe(selected_events, hide_index=True, width="stretch")
 

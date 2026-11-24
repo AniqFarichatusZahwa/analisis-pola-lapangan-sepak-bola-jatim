@@ -1,4 +1,3 @@
-
 import duckdb
 
 con = duckdb.connect()
@@ -11,6 +10,7 @@ try:
     print("=== MEMBUAT TABEL MART ===")
 
     # 1. Aktivitas setiap venue, termasuk venue tanpa event
+    # foto_venue disertakan agar dapat digunakan langsung dari tabel mart.
     con.execute("""
         CREATE OR REPLACE TABLE lake.analytics.mart_aktivitas_venue AS
         WITH aktivitas AS (
@@ -36,6 +36,7 @@ try:
         SELECT
             d.venue_id,
             d.nama_venue,
+            d.foto_venue,
             COALESCE(a.total_event, 0) AS total_event,
             COALESCE(a.total_soeratin, 0) AS total_soeratin,
             COALESCE(a.total_liga1, 0) AS total_liga1,
@@ -54,6 +55,7 @@ try:
         SELECT
             f.venue_id,
             d.nama_venue,
+            d.foto_venue,
             f.kompetisi_sumber,
             COUNT(f.id_event) AS total_event
         FROM lake.analytics.fact_event f
@@ -63,12 +65,14 @@ try:
         GROUP BY
             f.venue_id,
             d.nama_venue,
+            d.foto_venue,
             f.kompetisi_sumber
     """)
 
     print("mart_kompetisi_venue selesai")
 
-    # 3. Karakteristik venue digabung dengan aktivitasnya
+    # 3. Karakteristik venue digabung dengan aktivitasnya.
+    # d.* mempertahankan seluruh kolom dim_venue, termasuk foto_venue.
     con.execute("""
         CREATE OR REPLACE TABLE lake.analytics.mart_karakteristik_venue AS
         SELECT
@@ -97,6 +101,31 @@ try:
             f"SELECT COUNT(*) FROM lake.analytics.{table}"
         ).fetchone()[0]
         print(f"{table}: {count} baris")
+
+    # Validasi kolom dan jumlah foto pada tabel karakteristik venue.
+    columns = [
+        row[0]
+        for row in con.execute("""
+            DESCRIBE lake.analytics.mart_karakteristik_venue
+        """).fetchall()
+    ]
+
+    if "foto_venue" in columns:
+        foto_terisi = con.execute("""
+            SELECT COUNT(*)
+            FROM lake.analytics.mart_karakteristik_venue
+            WHERE foto_venue IS NOT NULL
+              AND TRIM(CAST(foto_venue AS VARCHAR)) <> ''
+        """).fetchone()[0]
+
+        total_venue = con.execute("""
+            SELECT COUNT(*)
+            FROM lake.analytics.mart_karakteristik_venue
+        """).fetchone()[0]
+
+        print(f"Foto venue terisi: {foto_terisi} dari {total_venue} venue")
+    else:
+        print("PERINGATAN: kolom foto_venue tidak ditemukan di mart_karakteristik_venue.")
 
     unmatched = con.execute("""
         SELECT COUNT(*)
