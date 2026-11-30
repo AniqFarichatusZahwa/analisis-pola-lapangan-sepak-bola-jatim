@@ -3,6 +3,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import pydeck as pdk
 import streamlit as st
 
@@ -276,6 +277,14 @@ def load_data(catalog_path: str):
         mart_facility = con.execute(
             "SELECT * FROM lake.analytics.mart_karakteristik_venue"
         ).fetchdf()
+
+        # Data mart kebencanaan untuk halaman Kondisi Wilayah dan Venue.
+        try:
+            mart_disaster = con.execute(
+                "SELECT * FROM lake.analytics.mart_venue_bencana"
+            ).fetchdf()
+        except Exception:
+            mart_disaster = pd.DataFrame()
     finally:
         con.close()
 
@@ -321,7 +330,7 @@ def load_data(catalog_path: str):
             else:
                 mart_facility[col] = pd.NA
 
-    return events, venues, mart_activity, mart_competition, mart_facility
+    return events, venues, mart_activity, mart_competition, mart_facility, mart_disaster
 
 
 if not CATALOG_PATH.exists():
@@ -336,7 +345,7 @@ if not CATALOG_PATH.exists():
     st.stop()
 
 try:
-    events, venues, mart_activity, mart_competition, mart_facility = load_data(
+    events, venues, mart_activity, mart_competition, mart_facility, mart_disaster = load_data(
         str(CATALOG_PATH)
     )
 except Exception as exc:
@@ -368,6 +377,7 @@ PAGES = [
     ("Peta Persebaran Venue", ":material/pin_drop:"),
     ("Analisis Kompetisi", ":material/trophy:"),
     ("Analisis Fasilitas", ":material/stadium:"),
+    ("Kondisi Wilayah dan Venue", ":material/landscape:"),
 ]
 
 if "active_page" not in st.session_state:
@@ -478,37 +488,38 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Filter diletakkan di area utama agar sidebar fokus pada navigasi halaman.
-st.markdown("### Filter analisis")
-f1, f2, f3 = st.columns([1.35, 1, 1])
-with f1:
-    selected_competitions_raw = st.multiselect(
-        "Kompetisi", options=["Semua kompetisi"] + competition_options,
-        default=["Semua kompetisi"], key="global_competition_filter",
-        help="Pilih satu atau beberapa kompetisi, atau gunakan Semua kompetisi.",
-    )
-with f2:
-    selected_year = st.selectbox(
-        "Tahun pertandingan", options=["Semua tahun"] + year_options,
-        index=0, key="global_year_filter",
-    )
-with f3:
-    st.caption("Filter berlaku untuk seluruh grafik dan indikator pada halaman.")
+if page != "Kondisi Wilayah dan Venue":
+    # Filter diletakkan di area utama agar sidebar fokus pada navigasi halaman.
+    st.markdown("### Filter analisis")
+    f1, f2, f3 = st.columns([1.35, 1, 1])
+    with f1:
+        selected_competitions_raw = st.multiselect(
+            "Kompetisi", options=["Semua kompetisi"] + competition_options,
+            default=["Semua kompetisi"], key="global_competition_filter",
+            help="Pilih satu atau beberapa kompetisi, atau gunakan Semua kompetisi.",
+        )
+    with f2:
+        selected_year = st.selectbox(
+            "Tahun pertandingan", options=["Semua tahun"] + year_options,
+            index=0, key="global_year_filter",
+        )
+    with f3:
+        st.caption("Filter berlaku untuk seluruh grafik dan indikator pada halaman.")
 
-if not selected_competitions_raw or "Semua kompetisi" in selected_competitions_raw:
-    selected_competitions = competition_options
-else:
-    selected_competitions = selected_competitions_raw
-filtered_events = events[events["kompetisi_sumber"].isin(selected_competitions)].copy()
-if selected_year != "Semua tahun":
-    filtered_events = filtered_events[filtered_events["tanggal_event"].dt.year == int(selected_year)].copy()
-start_date = end_date = None
-use_full_marts = (set(selected_competitions) == set(competition_options)) and (selected_year == "Semua tahun")
+    if not selected_competitions_raw or "Semua kompetisi" in selected_competitions_raw:
+        selected_competitions = competition_options
+    else:
+        selected_competitions = selected_competitions_raw
+    filtered_events = events[events["kompetisi_sumber"].isin(selected_competitions)].copy()
+    if selected_year != "Semua tahun":
+        filtered_events = filtered_events[filtered_events["tanggal_event"].dt.year == int(selected_year)].copy()
+    start_date = end_date = None
+    use_full_marts = (set(selected_competitions) == set(competition_options)) and (selected_year == "Semua tahun")
 
-# Agregasi venue harus dilakukan setelah filter global dibuat.
-activity_venues = get_activity_by_venue(
-    filtered_events, venues, mart_activity, use_mart=use_full_marts
-)
+    # Agregasi venue harus dilakukan setelah filter global dibuat.
+    activity_venues = get_activity_by_venue(
+        filtered_events, venues, mart_activity, use_mart=use_full_marts
+    )
 
 
 # ============================================================
@@ -880,7 +891,8 @@ elif page == "Analisis Kompetisi":
                 "kompetisi_sumber": "Kompetisi",
                 "jumlah_pertandingan": "Jumlah pertandingan",
             },
-            color_discrete_sequence=[PALETTE["forest"]],
+            color="kompetisi_sumber",
+            color_discrete_map=COMPETITION_COLORS,
         )
         fig.update_traces(
             textposition="outside",
@@ -944,7 +956,7 @@ elif page == "Analisis Kompetisi":
 # ============================================================
 # HALAMAN 4: ANALISIS FASILITAS
 # ============================================================
-if page == "Analisis Fasilitas":
+elif page == "Analisis Fasilitas":
     st.subheader("🏟️ Karakteristik fasilitas dan aktivitas venue")
     if use_full_marts:
         facility_df = mart_facility.copy()
@@ -1030,26 +1042,62 @@ if page == "Analisis Fasilitas":
         st.markdown("### Detail venue")
         photo_col, detail_col = st.columns([1, 1.7], gap="large")
         with photo_col:
-            show_venue_photo(selected_row, caption=str(selected_row.get("nama_venue", "Foto venue")))
+            show_venue_photo(
+                selected_row,
+                caption=str(selected_row.get("nama_venue", "Foto venue")),
+            )
+
+        # Informasi lokasi ditampilkan satu kali di samping foto,
+        # bukan diulang lagi di bawah kartu KPI.
         with detail_col:
-            detail_lines = []
-            for label, col in [("Kecamatan", "kecamatan"), ("Kelurahan", "kelurahan"), ("Alamat", "alamatlokasi")]:
+            st.markdown("#### Informasi lokasi")
+            location_items = [
+                ("Kecamatan", "kecamatan"),
+                ("Kelurahan", "kelurahan"),
+                ("Alamat", "alamatlokasi"),
+            ]
+            location_lines = []
+            for label, col in location_items:
                 value = selected_row.get(col)
                 if value is not None and not pd.isna(value) and str(value).strip():
-                    detail_lines.append(f"**{label}:** {value}")
-            st.markdown("  \\n".join(detail_lines) if detail_lines else "Informasi lokasi belum tersedia.")
-        d1, d2, d3 = st.columns(3)
-        d1.metric("Pertandingan tercatat", f"{int(selected_row['jumlah_pertandingan']):,}")
-        cap = selected_row.get("kapasitas_penonton")
-        d2.metric("Kapasitas penonton", "Tidak tersedia" if pd.isna(cap) else f"{cap:,.0f}")
+                    location_lines.append(f"**{label}:** {value}")
+            if location_lines:
+                st.markdown("  \n".join(location_lines))
+            else:
+                st.caption("Informasi lokasi belum tersedia.")
+
+        # Tiga KPI dibuat dengan komponen kartu yang sama agar seluruh
+        # judul dan angka, termasuk 'Luas fasilitas', benar-benar rata tengah.
+        match_value = f"{int(selected_row['jumlah_pertandingan']):,}"
+        capacity = selected_row.get("kapasitas_penonton")
+        capacity_value = (
+            "Tidak tersedia" if capacity is None or pd.isna(capacity)
+            else f"{capacity:,.0f}"
+        )
         area = selected_row.get("luas_m2")
-        d3.metric("Luas fasilitas", "Tidak tersedia" if pd.isna(area) else f"{area:,.0f} m²")
-        detail_lines = []
-        for label, col in [("Kecamatan", "kecamatan"), ("Kelurahan", "kelurahan"), ("Alamat", "alamatlokasi")]:
-            value = selected_row.get(col)
-            if value is not None and not pd.isna(value) and str(value).strip():
-                detail_lines.append(f"**{label}:** {value}")
-        st.markdown("  \n".join(detail_lines) if detail_lines else "Informasi lokasi belum tersedia.")
+        area_value = (
+            "Tidak tersedia" if area is None or pd.isna(area)
+            else f"{area:,.0f} m²"
+        )
+
+        kpi_specs = [
+            ("Pertandingan tercatat", match_value),
+            ("Kapasitas penonton", capacity_value),
+            ("Luas fasilitas", area_value),
+        ]
+        kpi_cols = st.columns(3, gap="medium")
+        for col, (label, value) in zip(kpi_cols, kpi_specs):
+            with col:
+                st.markdown(
+                    f"""
+                    <div class="venue-kpi-card">
+                      <div class="venue-kpi-label">{label}</div>
+                      <div class="venue-kpi-value">{value}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
         selected_events = filtered_events[filtered_events["venue_id"].astype(str) == str(selected_row["venue_id"])].copy()
         st.markdown("#### Daftar pertandingan")
         if selected_events.empty:
@@ -1066,7 +1114,460 @@ if page == "Analisis Fasilitas":
 
     st.caption("Catatan: luas dan kapasitas hanya dianalisis pada venue dengan data tersedia. Hubungan yang terlihat bersifat deskriptif, bukan bukti sebab-akibat.")
 
+
+# ============================================================
+# HALAMAN 5: KONDISI WILAYAH DAN VENUE
+# ============================================================
+elif page == "Kondisi Wilayah dan Venue":
+    st.subheader("🌧️ Kondisi Wilayah, Kompetisi, dan Venue")
+    st.write(
+        "Membandingkan dinamika kejadian bencana dengan aktivitas kompetisi "
+        "dan penggunaan venue sepak bola berdasarkan periode bulanan di Jawa Timur."
+    )
+
+    if mart_disaster.empty:
+        st.warning(
+            "Data mart kebencanaan belum tersedia. Jalankan kembali "
+            "`src/integrasi_data.py` dan `src/buat_mart.py`, lalu refresh aplikasi."
+        )
+    else:
+        disaster_df = mart_disaster.copy()
+
+        # Standarisasi nama kolom dari data mart bencana.
+        aliases = {
+            "jenis_bencana": ["jenis_bencana", "nama_jenis_bencana"],
+            "jumlah_kejadian": ["jumlah_kejadian", "total_kejadian"],
+            "korban_meninggal": ["korban_meninggal", "total_korban_meninggal"],
+            "korban_terdampak": ["korban_terdampak", "total_korban_terdampak"],
+            "rumah_rusak": ["rumah_rusak", "total_rumah_rusak"],
+            "bulan": ["bulan", "tanggal_bulan"],
+            "tahun": ["tahun"],
+            "provinsi": ["provinsi", "nama_provinsi"],
+        }
+        for target, candidates in aliases.items():
+            if target not in disaster_df.columns:
+                source_col = next(
+                    (col for col in candidates if col in disaster_df.columns), None
+                )
+                if source_col:
+                    disaster_df[target] = disaster_df[source_col]
+
+        required = {"jenis_bencana", "jumlah_kejadian", "bulan"}
+        missing = required - set(disaster_df.columns)
+        if missing:
+            st.error(
+                "Kolom wajib pada mart_venue_bencana belum ditemukan: "
+                f"{', '.join(sorted(missing))}. Kolom tersedia: "
+                f"{', '.join(map(str, disaster_df.columns))}"
+            )
+        elif not {"tanggal_event", "kompetisi_sumber", "venue_id"}.issubset(events.columns):
+            st.error(
+                "Kolom tanggal_event, kompetisi_sumber, atau venue_id tidak tersedia "
+                "pada fact_event sehingga data kompetisi dan venue belum dapat dibandingkan."
+            )
+        else:
+            # Data bencana dibatasi ke Jawa Timur jika mart memuat lebih dari satu provinsi.
+            if "provinsi" in disaster_df.columns:
+                province_norm = (
+                    disaster_df["provinsi"].astype(str).str.strip().str.lower()
+                )
+                if province_norm.isin(["jawa timur", "jatim"]).any():
+                    disaster_df = disaster_df[
+                        province_norm.isin(["jawa timur", "jatim"])
+                    ].copy()
+
+            disaster_df["bulan"] = pd.to_datetime(
+                disaster_df["bulan"], errors="coerce"
+            ).dt.to_period("M").dt.to_timestamp()
+            disaster_df["jumlah_kejadian"] = pd.to_numeric(
+                disaster_df["jumlah_kejadian"], errors="coerce"
+            ).fillna(0)
+
+            for col in ["korban_meninggal", "korban_hilang", "korban_luka",
+                        "korban_terdampak", "korban_mengungsi", "rumah_rusak"]:
+                if col not in disaster_df.columns:
+                    disaster_df[col] = 0
+                disaster_df[col] = pd.to_numeric(
+                    disaster_df[col], errors="coerce"
+                ).fillna(0)
+
+            # Data kompetisi dibentuk pada grain bulan yang sama dengan data bencana.
+            event_df = events.copy()
+            event_df["tanggal_event"] = pd.to_datetime(
+                event_df["tanggal_event"], errors="coerce"
+            )
+            event_df = event_df.dropna(subset=["tanggal_event"]).copy()
+            event_df["bulan"] = (
+                event_df["tanggal_event"].dt.to_period("M").dt.to_timestamp()
+            )
+            event_df["kompetisi_sumber"] = (
+                event_df["kompetisi_sumber"].fillna("Tidak diketahui").astype(str)
+            )
+
+            disaster_years = set(disaster_df["bulan"].dropna().dt.year.astype(int))
+            event_years = set(event_df["bulan"].dropna().dt.year.astype(int))
+            available_years = sorted(disaster_years.intersection(event_years))
+
+            if not available_years:
+                st.warning(
+                    "Belum ada tahun yang sama antara data bencana dan data pertandingan. "
+                    "Integrasi berdasarkan bulan-tahun belum dapat dilakukan."
+                )
+            else:
+                selected_year = st.selectbox(
+                    "Pilih tahun untuk dibandingkan",
+                    available_years,
+                    key="integrated_year_filter",
+                )
+
+                disaster_types = sorted(
+                    disaster_df["jenis_bencana"].dropna().astype(str).unique().tolist()
+                )
+                selected_types = st.multiselect(
+                    "Jenis bencana",
+                    options=disaster_types,
+                    default=disaster_types,
+                    key="integrated_disaster_types",
+                )
+
+                competition_options_local = sorted(
+                    event_df["kompetisi_sumber"].dropna().unique().tolist()
+                )
+                selected_comps = st.multiselect(
+                    "Kompetisi",
+                    options=competition_options_local,
+                    default=competition_options_local,
+                    key="integrated_competitions",
+                )
+
+                disaster_year = disaster_df[
+                    disaster_df["bulan"].dt.year == int(selected_year)
+                ].copy()
+                if selected_types:
+                    disaster_year = disaster_year[
+                        disaster_year["jenis_bencana"].astype(str).isin(selected_types)
+                    ]
+                else:
+                    disaster_year = disaster_year.iloc[0:0]
+
+                event_year = event_df[
+                    (event_df["bulan"].dt.year == int(selected_year))
+                    & (event_df["kompetisi_sumber"].isin(selected_comps))
+                ].copy()
+
+                # Agregasi bencana per bulan.
+                disaster_monthly = (
+                    disaster_year.groupby("bulan", as_index=False)
+                    .agg(
+                        jumlah_kejadian=("jumlah_kejadian", "sum"),
+                        korban_meninggal=("korban_meninggal", "sum"),
+                        korban_terdampak=("korban_terdampak", "sum"),
+                        rumah_rusak=("rumah_rusak", "sum"),
+                    )
+                )
+
+                # Agregasi pertandingan per bulan dan kompetisi.
+                competition_monthly = (
+                    event_year.groupby(["bulan", "kompetisi_sumber"], as_index=False)
+                    .size()
+                    .rename(columns={"size": "jumlah_pertandingan"})
+                )
+
+                # Jumlah venue unik yang benar-benar digunakan tiap bulan.
+                venue_monthly = (
+                    event_year.dropna(subset=["venue_id"])
+                    .groupby("bulan")["venue_id"]
+                    .nunique()
+                    .rename("venue_aktif")
+                    .reset_index()
+                )
+
+                # Gabungkan ketiganya pada kunci bulan yang sama.
+                monthly_base = pd.DataFrame({
+                    "bulan": pd.date_range(
+                        f"{selected_year}-01-01",
+                        f"{selected_year}-12-01",
+                        freq="MS",
+                    )
+                })
+                monthly_joined = (
+                    monthly_base
+                    .merge(disaster_monthly, on="bulan", how="left")
+                    .merge(venue_monthly, on="bulan", how="left")
+                )
+                monthly_joined["jumlah_kejadian"] = monthly_joined[
+                    "jumlah_kejadian"
+                ].fillna(0)
+                monthly_joined["korban_meninggal"] = monthly_joined[
+                    "korban_meninggal"
+                ].fillna(0)
+                monthly_joined["korban_terdampak"] = monthly_joined[
+                    "korban_terdampak"
+                ].fillna(0)
+                monthly_joined["rumah_rusak"] = monthly_joined[
+                    "rumah_rusak"
+                ].fillna(0)
+                monthly_joined["venue_aktif"] = monthly_joined[
+                    "venue_aktif"
+                ].fillna(0)
+
+                if not competition_monthly.empty:
+                    comp_pivot = competition_monthly.pivot_table(
+                        index="bulan",
+                        columns="kompetisi_sumber",
+                        values="jumlah_pertandingan",
+                        aggfunc="sum",
+                        fill_value=0,
+                    ).reset_index()
+                    comp_pivot.columns.name = None
+                    comp_pivot = comp_pivot.rename(
+                        columns={
+                            col: f"pertandingan_{col}"
+                            for col in comp_pivot.columns
+                            if col != "bulan"
+                        }
+                    )
+                    monthly_joined = monthly_joined.merge(
+                        comp_pivot, on="bulan", how="left"
+                    )
+
+                comp_count_cols = [
+                    col for col in monthly_joined.columns
+                    if col.startswith("pertandingan_")
+                ]
+                for col in comp_count_cols:
+                    monthly_joined[col] = monthly_joined[col].fillna(0)
+
+                monthly_joined["total_pertandingan"] = (
+                    monthly_joined[comp_count_cols].sum(axis=1)
+                    if comp_count_cols else 0
+                )
+
+                # KPI menggunakan hasil agregasi dari ketiga sumber.
+                k1, k2, k3, k4, k5 = st.columns(5)
+                k1.metric(
+                    "Kejadian bencana",
+                    f"{int(monthly_joined['jumlah_kejadian'].sum()):,}",
+                )
+                k2.metric(
+                    "Total pertandingan",
+                    f"{int(monthly_joined['total_pertandingan'].sum()):,}",
+                )
+                k3.metric(
+                    "Venue aktif",
+                    f"{int(event_year.dropna(subset=['venue_id'])['venue_id'].nunique()):,}",
+                )
+                k4.metric(
+                    "Korban terdampak",
+                    f"{int(monthly_joined['korban_terdampak'].sum()):,}",
+                )
+                k5.metric("Total venue terdata", f"{len(venues):,}")
+
+                st.caption(
+                    "Kunci penggabungan: bulan dan tahun. Venue aktif dihitung sebagai "
+                    "jumlah venue unik yang memiliki pertandingan pada bulan tersebut. "
+                    "Bulan tanpa catatan bencana atau pertandingan ditampilkan sebagai 0 "
+                    "pada hasil perbandingan."
+                )
+
+                st.markdown("#### Perbandingan aktivitas per bulan")
+                st.write(
+                    "Grafik berikut memperlihatkan tiga indikator dalam periode yang sama: "
+                    "kejadian bencana, jumlah pertandingan, dan venue aktif."
+                )
+
+                # Indeks 0-100 agar tiga indikator dengan skala berbeda dapat dibandingkan.
+                indexed = monthly_joined[[
+                    "bulan", "jumlah_kejadian", "total_pertandingan", "venue_aktif"
+                ]].copy()
+                for source_col, target_col in [
+                    ("jumlah_kejadian", "Indeks kejadian bencana"),
+                    ("total_pertandingan", "Indeks pertandingan"),
+                    ("venue_aktif", "Indeks venue aktif"),
+                ]:
+                    max_value = indexed[source_col].max()
+                    indexed[target_col] = (
+                        indexed[source_col] / max_value * 100
+                        if max_value > 0 else 0
+                    )
+
+                # Grafik kombinasi: bencana menggunakan batang, sedangkan
+                # pertandingan dan venue aktif tetap menggunakan garis.
+                fig_compare = go.Figure()
+
+                fig_compare.add_trace(
+                    go.Bar(
+                        x=indexed["bulan"],
+                        y=indexed["Indeks kejadian bencana"],
+                        name="Indeks kejadian bencana",
+                        marker_color=PALETTE["coral"],
+                        opacity=0.72,
+                        hovertemplate=(
+                            "%{x|%B %Y}<br>"
+                            "Indeks kejadian bencana: %{y:.1f}"
+                            "<extra></extra>"
+                        ),
+                    )
+                )
+
+                fig_compare.add_trace(
+                    go.Scatter(
+                        x=indexed["bulan"],
+                        y=indexed["Indeks pertandingan"],
+                        name="Indeks pertandingan",
+                        mode="lines+markers",
+                        line={"color": PALETTE["forest"], "width": 3},
+                        marker={"size": 8},
+                        hovertemplate=(
+                            "%{x|%B %Y}<br>"
+                            "Indeks pertandingan: %{y:.1f}"
+                            "<extra></extra>"
+                        ),
+                    )
+                )
+
+                fig_compare.add_trace(
+                    go.Scatter(
+                        x=indexed["bulan"],
+                        y=indexed["Indeks venue aktif"],
+                        name="Indeks venue aktif",
+                        mode="lines+markers",
+                        line={"color": PALETTE["blue"], "width": 3},
+                        marker={"size": 8},
+                        hovertemplate=(
+                            "%{x|%B %Y}<br>"
+                            "Indeks venue aktif: %{y:.1f}"
+                            "<extra></extra>"
+                        ),
+                    )
+                )
+
+                fig_compare.update_layout(
+                    barmode="overlay",
+                    xaxis_title="Bulan",
+                    yaxis_title="Indeks relatif (maksimum = 100)",
+                    legend_title=None,
+                    hovermode="x unified",
+                )
+                # Biarkan Plotly menentukan lebar batang berdasarkan jarak tanggal.
+                # Nilai width=18 sebelumnya berarti hanya 18 milidetik, sehingga
+                # batang nyaris tidak terlihat pada sumbu waktu bulanan.
+                fig_compare.update_traces(
+                    selector={"type": "bar"},
+                    opacity=0.88,
+                    marker_line_width=0,
+                )
+                fig_compare.update_layout(
+                    bargap=0.28,
+                    barmode="overlay",
+                    legend={
+                        "itemclick": "toggle",
+                        "itemdoubleclick": "toggleothers",
+                    },
+                )
+                st.plotly_chart(style_plotly(fig_compare, 440), width="stretch")
+
+                left, right = st.columns(2)
+                with left:
+                    st.markdown("#### Jumlah pertandingan berdasarkan kompetisi")
+                    if competition_monthly.empty:
+                        st.info("Tidak ada pertandingan pada tahun dan filter kompetisi ini.")
+                    else:
+                        fig_comp_month = px.bar(
+                            competition_monthly,
+                            x="bulan",
+                            y="jumlah_pertandingan",
+                            color="kompetisi_sumber",
+                            barmode="stack",
+                            labels={
+                                "bulan": "Bulan",
+                                "jumlah_pertandingan": "Jumlah pertandingan",
+                                "kompetisi_sumber": "Kompetisi",
+                            },
+                            color_discrete_map=COMPETITION_COLORS,
+                        )
+                        fig_comp_month.update_layout(
+                            xaxis_title="Bulan",
+                            yaxis_title="Jumlah pertandingan",
+                            legend_title=None,
+                        )
+                        st.plotly_chart(
+                            style_plotly(fig_comp_month, 380), width="stretch"
+                        )
+
+                with right:
+                    st.markdown("#### Kejadian bencana berdasarkan jenis")
+                    type_summary = (
+                        disaster_year.groupby("jenis_bencana", as_index=False)
+                        ["jumlah_kejadian"].sum()
+                        .sort_values("jumlah_kejadian", ascending=True)
+                    )
+                    if type_summary.empty:
+                        st.info("Tidak ada kejadian bencana pada filter ini.")
+                    else:
+                        fig_disaster_type = px.bar(
+                            type_summary,
+                            x="jumlah_kejadian",
+                            y="jenis_bencana",
+                            orientation="h",
+                            text="jumlah_kejadian",
+                            labels={
+                                "jumlah_kejadian": "Jumlah kejadian",
+                                "jenis_bencana": "Jenis bencana",
+                            },
+                            color_discrete_sequence=[PALETTE["coral"]],
+                        )
+                        fig_disaster_type.update_traces(
+                            textposition="outside", cliponaxis=False
+                        )
+                        fig_disaster_type.update_layout(
+                            xaxis_title="Jumlah kejadian", yaxis_title=None
+                        )
+                        st.plotly_chart(
+                            style_plotly(
+                                fig_disaster_type,
+                                max(350, 55 * len(type_summary)),
+                            ),
+                            width="stretch",
+                        )
+
+                st.markdown("#### Tabel hasil penggabungan bulanan")
+                detail = monthly_joined.copy()
+                detail["bulan"] = detail["bulan"].dt.strftime("%B %Y")
+                detail = detail.rename(columns={
+                    "bulan": "Bulan",
+                    "jumlah_kejadian": "Kejadian bencana",
+                    "korban_meninggal": "Korban meninggal",
+                    "korban_terdampak": "Penduduk terdampak",
+                    "rumah_rusak": "Rumah rusak",
+                    "venue_aktif": "Venue aktif",
+                    "total_pertandingan": "Total pertandingan",
+                })
+                detail = detail.rename(columns={
+                    col: col.replace("pertandingan_", "Pertandingan ")
+                    for col in detail.columns
+                    if col.startswith("pertandingan_")
+                })
+                st.dataframe(detail, hide_index=True, width="stretch")
+
+                st.download_button(
+                    "Unduh hasil perbandingan (CSV)",
+                    data=detail.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"kondisi_wilayah_venue_{selected_year}.csv",
+                    mime="text/csv",
+                )
+
+                st.info(
+                    "Interpretasi: ketiga sumber dibandingkan berdasarkan bulan dan tahun. "
+                    "Jumlah kejadian bencana merupakan data tingkat provinsi, sedangkan "
+                    "pertandingan dan venue aktif berasal dari catatan kompetisi yang "
+                    "berhasil dipetakan ke venue. Pola yang beriringan tidak membuktikan "
+                    "hubungan sebab-akibat atau bahwa venue tertentu terdampak bencana."
+                )
+
+
+
 st.markdown(
-    "<div class='footer-note'>Dibangun untuk eksplorasi data aktivitas pertandingan dan karakteristik venue sepak bola di Jawa Timur.</div>",
+    "<div class='footer-note'>Dibangun untuk eksplorasi aktivitas pertandingan, karakteristik venue, dan kondisi wilayah sepak bola di Jawa Timur.</div>",
     unsafe_allow_html=True,
 )
