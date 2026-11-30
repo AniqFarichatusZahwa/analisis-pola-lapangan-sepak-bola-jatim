@@ -90,17 +90,63 @@ try:
 
     print("mart_karakteristik_venue selesai")
 
+    # 4. Data mart hubungan persebaran venue dan kejadian bencana.
+    # Analisis dilakukan pada tingkat provinsi dan bulan.
+    con.execute("""
+        CREATE OR REPLACE TABLE lake.analytics.mart_venue_bencana AS
+        WITH jumlah_venue AS (
+            SELECT
+                COUNT(*) AS total_venue
+            FROM lake.fasilitas.dim_venue
+        )
+        SELECT
+            f.bulan,
+            f.tahun,
+            f.nomor_bulan,
+            f.provinsi_id,
+            f.provinsi,
+            f.jenis_bencana_id,
+            f.jenis_bencana,
+            v.total_venue,
+            f.jumlah_kejadian,
+            f.korban_meninggal,
+            f.korban_hilang,
+            f.korban_luka,
+            f.korban_terdampak,
+            f.korban_mengungsi,
+            f.rumah_rusak
+        FROM lake.analytics.fact_bencana f
+        CROSS JOIN jumlah_venue v
+        WHERE LOWER(TRIM(f.provinsi)) = 'jawa timur'
+    """)
+
+    print("mart_venue_bencana selesai")
+
     print("\n=== HASIL PEMBUATAN MART ===")
 
     for table in [
         "mart_aktivitas_venue",
         "mart_kompetisi_venue",
         "mart_karakteristik_venue",
+        "mart_venue_bencana",
     ]:
         count = con.execute(
             f"SELECT COUNT(*) FROM lake.analytics.{table}"
         ).fetchone()[0]
         print(f"{table}: {count} baris")
+
+    # Validasi mart bencana (cukup dijalankan satu kali)
+    print("\n=== VALIDASI MART BENCANA ===")
+
+    print(con.execute("""
+        SELECT
+            provinsi,
+            COUNT(*) AS jumlah_record,
+            SUM(jumlah_kejadian) AS total_kejadian,
+            MAX(total_venue) AS jumlah_venue
+        FROM lake.analytics.mart_venue_bencana
+        GROUP BY provinsi
+    """).fetchdf().to_string(index=False))
 
     # Validasi kolom dan jumlah foto pada tabel karakteristik venue.
     columns = [

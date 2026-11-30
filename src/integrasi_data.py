@@ -27,6 +27,15 @@ TARGETS = {
     "aff": ("aff", "event_aff"),
 }
 
+BENCANA_DB = DUCKDB_DIR / "bencana.duckdb"
+
+BENCANA_TABLES = [
+    "dim_bulan",
+    "dim_jenis_bencana",
+    "dim_provinsi",
+    "fact_bencana",
+]
+
 
 def normalize_name(value):
     """Menormalkan nama venue, termasuk singkatan Lap. menjadi Lapangan."""
@@ -336,7 +345,7 @@ def main():
         )
 
         for schema in [
-            "fasilitas", "soeratin", "liga1", "aff", "analytics"
+            "fasilitas", "soeratin", "liga1", "aff", "bencana", "analytics"
         ]:
             con.execute(
                 f'CREATE SCHEMA IF NOT EXISTS lake."{schema}"'
@@ -373,6 +382,68 @@ def main():
 
             print(f"{schema}.{target_table}: {count} baris")
 
+
+        # 1B. Integrasi database bencana dari Kelompok 3.
+        print("\n=== INTEGRASI DATABASE BENCANA ===")
+
+        if not BENCANA_DB.exists():
+            raise FileNotFoundError(
+                f"Database bencana tidak ditemukan: {BENCANA_DB}"
+            )
+
+        with duckdb.connect(str(BENCANA_DB), read_only=True) as source:
+            for table in BENCANA_TABLES:
+                df = source.execute(
+                    f'SELECT * FROM "{table}"'
+                ).fetchdf()
+
+                con.register("temp_bencana", df)
+
+                con.execute(
+                    f'CREATE OR REPLACE TABLE lake.bencana."{table}" '
+                    f'AS SELECT * FROM temp_bencana'
+                )
+
+                con.unregister("temp_bencana")
+
+                count = con.execute(
+                    f'SELECT COUNT(*) FROM lake.bencana."{table}"'
+                ).fetchone()[0]
+
+                print(f"bencana.{table}: {count} baris")
+
+        # 1C. Membentuk tabel fakta bencana dengan atribut dimensi.
+        con.execute("""
+            CREATE OR REPLACE TABLE lake.analytics.fact_bencana AS
+            SELECT
+                f.bulan,
+                EXTRACT(YEAR FROM f.bulan)::INTEGER AS tahun,
+                EXTRACT(MONTH FROM f.bulan)::INTEGER AS nomor_bulan,
+                p.provinsi_id,
+                p.provinsi,
+                j.jenis_bencana_id,
+                j.jenis_bencana,
+                f.jumlah_kejadian,
+                f.korban_meninggal,
+                f.korban_hilang,
+                f.korban_luka,
+                f.korban_terdampak,
+                f.korban_mengungsi,
+                f.rumah_rusak
+            FROM lake.bencana.fact_bencana f
+            INNER JOIN lake.bencana.dim_provinsi p
+                ON f.provinsi_id = p.provinsi_id
+            INNER JOIN lake.bencana.dim_jenis_bencana j
+                ON f.jenis_bencana_id = j.jenis_bencana_id
+        """)
+
+        count_bencana = con.execute("""
+            SELECT COUNT(*)
+            FROM lake.analytics.fact_bencana
+        """).fetchone()[0]
+
+        print(f"analytics.fact_bencana: {count_bencana} baris")
+        
         # 2. Bentuk dim_venue langsung dari raw_lapangan.
         raw_facility = read_lake_table(
             con, "fasilitas", "raw_lapangan"
