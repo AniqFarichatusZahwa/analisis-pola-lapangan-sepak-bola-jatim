@@ -25,7 +25,7 @@ Project menggunakan lima kelompok database sumber yang digunakan dalam proses an
 | Bebek Soeratin | [PSSI Jawa Timur](https://pssijatim.com/) | `data_event_soeratin.csv` | `bebek_soeratin.duckdb` | 824 pertandingan U-13, U-15, dan U-17 |
 | Bebek Liga 1 | [Liga Indonesia Baru](https://www.ligaindonesiabaru.com/) | `data_event_liga1.csv` | `bebek_liga1.duckdb` | 34 pertandingan Persebaya pada musim 2023/2024 dan 2024/2025 |
 | Bebek AFF U-19 | [Bola.net](https://www.bola.net/tim_nasional/hasil-lengkap-klasemen-dan-top-skor-piala-aff-u-19-2024-indonesia-767c10.html) | `data_event_aff.csv` | `bebek_aff.duckdb` | 17 pertandingan Piala AFF U-19 2024 |
-| Bebek Bencana | [Repository data warehouse Kelompok 3](https://github.com/mutiarasamosir/datawarehouse) | Data tersedia dalam database DuckDB | `bencana.duckdb` | 396 record dari 34 provinsi dan 4 jenis bencana pada tahun 2025 |
+| Bebek Bencana | [Repository data warehouse Kelompok 3&5](https://github.com/mutiarasamosir/datawarehouse) | Data tersedia dalam database DuckDB | `bencana.duckdb` | 396 record dari 34 provinsi dan 4 jenis bencana pada tahun 2025 |
 
 ### Rincian data pertandingan
 
